@@ -148,9 +148,23 @@ jobs:
         run: make download -j"$(nproc)" || make download -j1 V=s
 
       - name: Build firmware
+        id: build
         working-directory: openwrt
         shell: bash
+        continue-on-error: true
         run: make -j"$(nproc)" 2>&1 | tee build.log
+
+      - name: Re-run after failure with -j1 V=s to surface the real error
+        if: steps.build.outcome == 'failure'
+        working-directory: openwrt
+        shell: bash
+        continue-on-error: true
+        run: make -j1 V=s 2>&1 | tee -a build.log
+
+      - name: Keep the tail of the build log
+        if: always()
+        working-directory: openwrt
+        run: tail -n 20000 build.log > build-tail.log 2>/dev/null || true
 
       - name: Collect images and metadata
         run: bash scripts/collect.sh openwrt out
@@ -178,11 +192,11 @@ jobs:
           retention-days: 30
 
       - name: Upload build log on failure
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: build-log-${{ github.run_id }}-${{ github.run_attempt }}
-          path: openwrt/build.log
+          path: openwrt/build-tail.log
           if-no-files-found: ignore
           retention-days: 7
 
